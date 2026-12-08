@@ -19,7 +19,7 @@
 		<lombok.version>1.18.46</lombok.version>
 		<spring-cloud.version>2025.0.3</spring-cloud.version>
 		<jjwt.version>0.11.5</jjwt.version>
-		<gonthera-cli.version>2.2.0</gonthera-cli.version>
+		<gonthera-cli.version>2.2.2</gonthera-cli.version>
 	</properties>
 	<dependencies>
 		<dependency>

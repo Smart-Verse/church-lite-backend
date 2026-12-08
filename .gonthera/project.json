@@ -6861,6 +6861,40 @@
       "onlyDTO": false
     },
     {
+      "comment": "Promotional code for a subscription plan and billing cycle",
+      "entityName": "promotionCode",
+      "tableName": "promotion_code",
+      "entityFields": [
+        {"comment":"id","fieldName":"id","list":false,"fieldProperties":{"fieldType":"uuid","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":true}},
+        {"comment":"code","fieldName":"code","list":false,"fieldProperties":{"fieldType":"string","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"planId","fieldName":"planId","list":false,"fieldProperties":{"fieldType":"uuid","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"billingCycle","fieldName":"billingCycle","list":false,"fieldProperties":{"fieldType":"billingCycle","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"discountPercentage","fieldName":"discountPercentage","list":false,"fieldProperties":{"fieldType":"int","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"tenantLimit","fieldName":"tenantLimit","list":false,"fieldProperties":{"fieldType":"int","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"validUntil","fieldName":"validUntil","list":false,"fieldProperties":{"fieldType":"date","required":false,"valueDefault":""},"metadata":{"nullable":true,"key":false}}
+      ],
+      "generateDefaultControllers": false,
+      "controllerAbstract": false,
+      "serviceAbstract": false,
+      "onlyDTO": false
+    },
+    {
+      "comment": "Checkout reserved or settled for a tenant and promotion",
+      "entityName": "promotionRedemption",
+      "tableName": "promotion_redemption",
+      "entityFields": [
+        {"comment":"id","fieldName":"id","list":false,"fieldProperties":{"fieldType":"uuid","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":true}},
+        {"comment":"promotionCodeId","fieldName":"promotionCodeId","list":false,"fieldProperties":{"fieldType":"uuid","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"tenant","fieldName":"tenant","list":false,"fieldProperties":{"fieldType":"string","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"paymentId","fieldName":"paymentId","list":false,"fieldProperties":{"fieldType":"uuid","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}},
+        {"comment":"Percentage applied at checkout","fieldName":"discountPercentage","list":false,"fieldProperties":{"fieldType":"int","required":true,"valueDefault":""},"metadata":{"nullable":false,"key":false}}
+      ],
+      "generateDefaultControllers": false,
+      "controllerAbstract": false,
+      "serviceAbstract": false,
+      "onlyDTO": false
+    },
+    {
       "comment": "Cobranca de assinatura criada para um tenant",
       "entityName": "subscriptionPayment",
       "tableName": "subscription_payment",
@@ -8180,24 +8214,50 @@
       }
     },
     {
-      "comment": "Cria ou reutiliza um link de pagamento para um plano pago",
+      "comment": "Quote a subscription charge including an optional promotion",
+      "methodName": "quoteSubscriptionPayment",
+      "httpMethod": "POST",
+      "grouper": "payment",
+      "metadata": {
+        "input": [
+          {"parameterName":"planCode","parameterType":"string","list":false},
+          {"parameterName":"billingCycle","parameterType":"billingCycle","list":false},
+          {"parameterName":"promotionCode","parameterType":"string","list":false}
+        ],
+        "output": [
+          {"parameterName":"baseAmountCents","parameterType":"int","list":false},
+          {"parameterName":"cycleDiscountCents","parameterType":"int","list":false},
+          {"parameterName":"promotionDiscountCents","parameterType":"int","list":false},
+          {"parameterName":"promotionDiscountPercentage","parameterType":"int","list":false},
+          {"parameterName":"amountCents","parameterType":"int","list":false},
+          {"parameterName":"monthlyAmountCents","parameterType":"int","list":false}
+        ],
+        "anonymous": false
+      },
+      "permissions": {"description":"Purchase subscription","resource":"subscriptionPayment","premissions":["CREATE"],"permissionDefault":false}
+    },
+    {
+      "comment": "Create a subscription checkout or settle a fully discounted charge",
       "methodName": "createPaymentLink",
       "httpMethod": "POST",
       "grouper": "payment",
       "metadata": {
         "input": [
           {"parameterName":"planCode","parameterType":"string","list":false},
-          {"parameterName":"billingCycle","parameterType":"billingCycle","list":false}
+          {"parameterName":"billingCycle","parameterType":"billingCycle","list":false},
+          {"parameterName":"promotionCode","parameterType":"string","list":false},
+          {"parameterName":"expectedAmountCents","parameterType":"int","list":false}
         ],
         "output": [
           {"parameterName":"url","parameterType":"string","list":false},
           {"parameterName":"orderNsu","parameterType":"string","list":false},
           {"parameterName":"status","parameterType":"string","list":false},
-          {"parameterName":"reused","parameterType":"boolean","list":false}
+          {"parameterName":"reused","parameterType":"boolean","list":false},
+          {"parameterName":"activated","parameterType":"boolean","list":false}
         ],
         "anonymous": false
       },
-      "permissions": {"description":"Contratar plano","resource":"subscriptionPayment","premissions":["CREATE"],"permissionDefault":false}
+      "permissions": {"description":"Purchase subscription","resource":"subscriptionPayment","premissions":["CREATE"],"permissionDefault":false}
     },
     {
       "comment": "Retorna o historico de cobrancas do tenant autenticado",

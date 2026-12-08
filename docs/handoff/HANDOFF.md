@@ -562,3 +562,24 @@ Gonthera, compilação Social com `mvnw -DskipTests compile` e build frontend co
   negócio. O serviço de transferência usa o repository internamente.
 - Migration: `V20260902090000001__add_balance_transfers.sql` faz backfill de `transactions.cash`, cria restrições/índices
   do par e atualiza o trigger de saldo para considerar transferências.
+
+## Promoções de assinatura
+
+Cadastre os códigos diretamente em `promotion_code` no schema `ADMIN`. A migration
+`V20261208090000001__add_subscription_promotions.sql` cria a estrutura sem inserir códigos.
+`plan_id` referencia `subscription_plan.id` e `billing_cycle` segue os ordinais do contrato
+Gonthera (`0` mensal, `1` trimestral, `2` semestral). `discount_percentage` aceita inteiros
+de 1 a 100. `tenant_limit = 0` significa sem limite global. `valid_until = NULL` significa sem
+vencimento. Uma data preenchida é inclusiva no fuso `America/Sao_Paulo`.
+
+`POST /quoteSubscriptionPayment` calcula o preço sem reservar o código. `POST /createPaymentLink`
+revalida a oferta e o total apresentado no checkout. O desconto promocional é aplicado ao subtotal
+já ajustado pela periodicidade e vale somente para a cobrança selecionada. A unicidade de
+`promotion_redemption(promotion_code_id, tenant)` mantém um resgate por igreja. O bloqueio
+do cupom serializa a reserva da última vaga entre igrejas.
+
+Um checkout parcial já reservado pode ser retomado pelo mesmo tenant. A integração atual
+com o Smart Payment não fornece expiração ou cancelamento do link, portanto reservas de
+links pendentes continuam ocupando uma vaga. A confirmação da cobrança consolida o resgate.
+Com 100% de desconto, a cobrança de valor zero é quitada na mesma transação que cria o
+resgate e ativa a cobertura nos schemas do tenant e do ADMIN, sem chamada ao Smart Payment.

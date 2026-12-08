@@ -7,9 +7,17 @@ import com.smartverse.churchlitebackend.config.database.TenantSchemaInterceptor;
 import com.smartverse.churchlitebackend.config.migration.DBMigration;
 import com.smartverse.churchlitebackend.repository.payment.BillingDiscountCustomRepository;
 import com.smartverse.churchlitebackend.repository.payment.SubscriptionPaymentCustomRepository;
+import com.smartverse.churchlitebackend.repository.payment.PromotionCodeCustomRepository;
+import com.smartverse.churchlitebackend.repository.payment.PromotionRedemptionCustomRepository;
 import com.smartverse.churchlitebackend.dtos.PaymentHistoryItemDTO;
 import com.smartverse.churchlitebackend.endpoints.CreatePaymentLinkOutput;
 import com.smartverse.churchlitebackend.endpoints.GetPaymentHistoryOutput;
+import com.smartverse.churchlitebackend.endpoints.QuoteSubscriptionPaymentOutput;
+import com.smartverse.churchlitebackend.entities.BillingDiscountEntity;
+import com.smartverse.churchlitebackend.entities.PromotionCodeEntity;
+import com.smartverse.churchlitebackend.entities.PromotionRedemptionEntity;
+import com.smartverse.churchlitebackend.entities.SubscriptionPlanEntity;
+import com.smartverse.churchlitebackend.service.subscription.SubscriptionCache;
 import com.smartverse.churchlitebackend.entities.SubscriptionPaymentEntity;
 import com.smartverse.churchlitebackend.enums.BillingCycle;
 import com.smartverse.churchlitebackend.enums.PaymentStatus;
@@ -24,7 +32,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 @Service
@@ -32,6 +43,12 @@ public class PaymentCheckoutService {
     private static final Logger LOGGER = LoggerFactory.getLogger(PaymentCheckoutService.class);
     private static final String ADMIN_TENANT = "admin";
     private static final String SERVICE = "CHURCH_LITE";
+    private static final ZoneId PROMOTION_TIME_ZONE = ZoneId.of("America/Sao_Paulo");
+
+    private final PromotionCodeCustomRepository promotionRepository;
+    private final PromotionRedemptionCustomRepository redemptionRepository;
+    private final PaymentConfirmationService paymentConfirmation;
+    private final SubscriptionCache subscriptionCache;
 
     private final SmartPaymentClient smartPaymentClient;
     private final BillingDiscountCustomRepository discountRepository;
@@ -44,6 +61,10 @@ public class PaymentCheckoutService {
 
     public PaymentCheckoutService(
             SmartPaymentClient smartPaymentClient,
+            PromotionCodeCustomRepository promotionRepository,
+            PromotionRedemptionCustomRepository redemptionRepository,
+            PaymentConfirmationService paymentConfirmation,
+            SubscriptionCache subscriptionCache,
             BillingDiscountCustomRepository discountRepository,
             SubscriptionPaymentCustomRepository paymentRepository,
             SubscriptionPlanRepository planRepository,
@@ -52,6 +73,10 @@ public class PaymentCheckoutService {
             EntityManager entityManager,
             TransactionTemplate transactionTemplate) {
         this.smartPaymentClient = smartPaymentClient;
+        this.promotionRepository = promotionRepository;
+        this.redemptionRepository = redemptionRepository;
+        this.paymentConfirmation = paymentConfirmation;
+        this.subscriptionCache = subscriptionCache;
         this.discountRepository = discountRepository;
         this.paymentRepository = paymentRepository;
         this.planRepository = planRepository;
@@ -61,9 +86,17 @@ public class PaymentCheckoutService {
         this.transactionTemplate = transactionTemplate;
     }
 
+    public QuoteSubscriptionPaymentOutput quote(String planCode, BillingCycle billingCycle, String promotionCode) {
+        String tenant = requireTenant();
+        return inAdminTransaction(() -> checkoutDetails(tenant, planCode, billingCycle, promotionCode, false)
+                .price().toOutput());
+    }
+
     public CreatePaymentLinkOutput createLink(
             String planCode,
             BillingCycle billingCycle,
+            String promotionCode,
+            Integer expectedAmountCents,
             String authorization) {
         String tenant = requireTenant();
         if (authorization == null || authorization.isBlank()) {
@@ -71,45 +104,43 @@ public class PaymentCheckoutService {
         }
 
         SubscriptionPaymentEntity payment = inAdminTransaction(
-                () -> preparePayment(tenant, planCode, billingCycle));
+                () -> preparePayment(tenant, planCode, billingCycle, promotionCode, expectedAmountCents));
+        var output = new CreatePaymentLinkOutput();
+        if (payment.getAmountCents() == 0) {
+            subscriptionCache.evict(tenant);
+            output.status = PaymentStatus.PAID.name();
+            output.activated = true;
+            output.reused = false;
+            return output;
+        }
+
+        var request = new SmartPaymentClient.PaymentLinkRequest(SERVICE, payment.getAmountCents(), payment.getId());
         SmartPaymentClient.PaymentLinkResponse provider;
-        var request = new SmartPaymentClient.PaymentLinkRequest(
-                SERVICE,
-                payment.getAmountCents(),
-                payment.getId());
-        LOGGER.info(
-                "Smart Payment request: {{\"service\":\"{}\",\"value\":{},\"client_id\":\"{}\"}}",
-                request.service(),
-                request.value(),
-                request.clientId());
         try {
-            provider = smartPaymentClient.createPaymentLink(
-                    authorization,
-                    request);
+            provider = smartPaymentClient.createPaymentLink(authorization, request);
         } catch (FeignException exception) {
-            LOGGER.warn(
-                    "Smart Payment response error: status={}, body={}",
-                    exception.status(),
-                    exception.contentUTF8());
+            LOGGER.warn("Smart Payment request failed: paymentId={}, status={}", payment.getId(), exception.status());
             throw new ServiceException(HttpStatus.BAD_GATEWAY, "payment_service_unavailable");
         }
         validateProviderResponse(provider);
 
         inAdminTransaction(() -> {
+            paymentRepository.lockTenant(tenant);
             var stored = paymentRepository.findById(payment.getId())
-                    .orElseThrow(() -> new ServiceException(
-                            HttpStatus.NOT_FOUND, "payment_charge_not_found"));
-            stored.setOrderNsu(provider.orderNsu());
-            stored.setUpdatedAt(LocalDateTime.now());
-            paymentRepository.save(stored);
+                    .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "payment_charge_not_found"));
+            if (stored.getStatus() == PaymentStatus.PENDING && stored.getOrderNsu() == null) {
+                stored.setOrderNsu(provider.orderNsu());
+                stored.setUpdatedAt(LocalDateTime.now());
+                paymentRepository.save(stored);
+            }
             return null;
         });
 
-        var output = new CreatePaymentLinkOutput();
         output.url = provider.url();
         output.orderNsu = provider.orderNsu();
         output.status = provider.status();
         output.reused = provider.reused();
+        output.activated = false;
         return output;
     }
 
@@ -126,9 +157,54 @@ public class PaymentCheckoutService {
     }
 
     private SubscriptionPaymentEntity preparePayment(
-            String tenant,
-            String planCode,
-            BillingCycle billingCycle) {
+            String tenant, String planCode, BillingCycle billingCycle, String promotionCode, Integer expectedAmountCents) {
+        paymentRepository.lockTenant(tenant);
+        var details = checkoutDetails(tenant, planCode, billingCycle, promotionCode, true);
+        var price = details.price();
+        if (expectedAmountCents != null && expectedAmountCents != price.amountCents()) {
+            throw new ServiceException(HttpStatus.CONFLICT, "payment_quote_changed");
+        }
+        if (details.pendingPayment() != null) {
+            return details.pendingPayment();
+        }
+        if (details.promotion() == null) {
+            var existing = paymentRepository.findPendingWithoutPromotion(
+                    tenant, details.plan().getCode(), billingCycle, PaymentStatus.PENDING, price.amountCents());
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
+
+        var now = LocalDateTime.now();
+        var payment = new SubscriptionPaymentEntity();
+        payment.setTenant(tenant);
+        payment.setPlanCode(details.plan().getCode());
+        payment.setBillingCycle(billingCycle);
+        payment.setMonths(details.cycle().getMonths());
+        payment.setBaseAmountCents(price.baseAmountCents());
+        payment.setDiscountPercentage(details.cycle().getDiscountPercentage());
+        payment.setAmountCents(price.amountCents());
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setCreatedAt(now);
+        payment.setUpdatedAt(now);
+        paymentRepository.saveAndFlush(payment);
+
+        if (details.promotion() != null) {
+            var redemption = new PromotionRedemptionEntity();
+            redemption.setPromotionCodeId(details.promotion().getId());
+            redemption.setTenant(tenant.toLowerCase(Locale.ROOT));
+            redemption.setPaymentId(payment.getId());
+            redemption.setDiscountPercentage(price.promotionDiscountPercentage());
+            redemptionRepository.save(redemption);
+        }
+        if (payment.getAmountCents() == 0) {
+            paymentConfirmation.settle(payment, now, null);
+        }
+        return payment;
+    }
+
+    private CheckoutDetails checkoutDetails(
+            String tenant, String planCode, BillingCycle billingCycle, String promotionCode, boolean reserve) {
         if (planCode == null || planCode.isBlank()
                 || billingCycle == null
                 || "FREE".equalsIgnoreCase(planCode)) {
@@ -137,37 +213,91 @@ public class PaymentCheckoutService {
         var plan = planRepository.findAll().stream()
                 .filter(item -> planCode.equalsIgnoreCase(item.getCode()) && item.isActive())
                 .findFirst()
-                .orElseThrow(() -> new ServiceException(
-                        HttpStatus.NOT_FOUND, "subscription_plan_not_found"));
+                .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "subscription_plan_not_found"));
         if (plan.getPriceMonthly() == null || plan.getPriceMonthly() <= 0) {
             throw new ServiceException(HttpStatus.BAD_REQUEST, "payment_plan_unavailable");
         }
-        var discount = discountRepository.findByBillingCycleAndActiveTrue(billingCycle)
-                .orElseThrow(() -> new ServiceException(
-                        HttpStatus.BAD_REQUEST, "payment_billing_cycle_unavailable"));
+        var cycle = discountRepository.findByBillingCycleAndActiveTrue(billingCycle)
+                .orElseThrow(() -> new ServiceException(HttpStatus.BAD_REQUEST, "payment_billing_cycle_unavailable"));
 
-        return paymentRepository
-                .findFirstByTenantAndPlanCodeAndBillingCycleAndStatusOrderByCreatedAtDesc(
-                        tenant, plan.getCode(), billingCycle, PaymentStatus.PENDING)
-                .orElseGet(() -> {
-                    var monthly = BigDecimal.valueOf(plan.getPriceMonthly());
-                    var base = monthly.multiply(BigDecimal.valueOf(discount.getMonths()));
-                    var multiplier = BigDecimal.ONE.subtract(
-                            BigDecimal.valueOf(discount.getDiscountPercentage()).movePointLeft(2));
-                    var total = base.multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
-                    var created = new SubscriptionPaymentEntity();
-                    created.setTenant(tenant);
-                    created.setPlanCode(plan.getCode());
-                    created.setBillingCycle(billingCycle);
-                    created.setMonths(discount.getMonths());
-                    created.setBaseAmountCents(base.movePointRight(2).intValueExact());
-                    created.setDiscountPercentage(discount.getDiscountPercentage());
-                    created.setAmountCents(total.movePointRight(2).intValueExact());
-                    created.setStatus(PaymentStatus.PENDING);
-                    created.setCreatedAt(LocalDateTime.now());
-                    created.setUpdatedAt(LocalDateTime.now());
-                    return paymentRepository.save(created);
-                });
+        if (promotionCode == null || promotionCode.isBlank()) {
+            return new CheckoutDetails(plan, cycle, null, null, priceFor(plan, cycle, 0));
+        }
+
+        var code = promotionCode.strip().toUpperCase(Locale.ROOT);
+        if (code.length() > 80) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "promotion_code_invalid");
+        }
+        var promotion = (reserve ? promotionRepository.lockByCode(code) : promotionRepository.findByCode(code))
+                .orElseThrow(() -> new ServiceException(HttpStatus.BAD_REQUEST, "promotion_code_invalid"));
+        var redemption = redemptionRepository.findByPromotionCodeIdAndTenant(
+                promotion.getId(), tenant.toLowerCase(Locale.ROOT));
+        if (redemption.isPresent()) {
+            var previous = paymentRepository.findById(redemption.get().getPaymentId()).orElseThrow();
+            if (previous.getStatus() == PaymentStatus.PAID) {
+                throw new ServiceException(HttpStatus.CONFLICT, "promotion_code_already_used");
+            }
+            if (previous.getStatus() == PaymentStatus.PENDING && billingCycle == previous.getBillingCycle()
+                    && plan.getCode().equals(previous.getPlanCode())) {
+                var price = Price.fromAmounts(previous.getBaseAmountCents(), previous.getMonths(),
+                        previous.getDiscountPercentage(), redemption.get().getDiscountPercentage(),
+                        previous.getAmountCents());
+                return new CheckoutDetails(plan, cycle, promotion, previous, price);
+            }
+            throw new ServiceException(HttpStatus.CONFLICT, "promotion_code_pending");
+        }
+
+        if (!plan.getId().equals(promotion.getPlanId()) || promotion.getBillingCycle() != billingCycle) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "promotion_code_offer_mismatch");
+        }
+        if (promotion.getValidUntil() != null && promotion.getValidUntil().isBefore(LocalDate.now(PROMOTION_TIME_ZONE))) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "promotion_code_expired");
+        }
+        if (promotion.getTenantLimit() > 0
+                && redemptionRepository.countByPromotionCodeId(promotion.getId()) >= promotion.getTenantLimit()) {
+            throw new ServiceException(HttpStatus.CONFLICT, "promotion_code_limit_reached");
+        }
+        return new CheckoutDetails(plan, cycle, promotion, null, priceFor(plan, cycle, promotion.getDiscountPercentage()));
+    }
+
+    private Price priceFor(SubscriptionPlanEntity plan, BillingDiscountEntity cycle, int promotionPercent) {
+        int monthlyCents = BigDecimal.valueOf(plan.getPriceMonthly()).movePointRight(2)
+                .setScale(0, RoundingMode.HALF_UP).intValueExact();
+        int base = Math.multiplyExact(monthlyCents, cycle.getMonths());
+        int subtotal = Price.afterDiscount(base, cycle.getDiscountPercentage());
+        if (subtotal <= 0) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "payment_plan_unavailable");
+        }
+        int amount = promotionPercent == 100 ? 0 : Math.max(1, Price.afterDiscount(subtotal, promotionPercent));
+        return Price.fromAmounts(base, cycle.getMonths(), cycle.getDiscountPercentage(), promotionPercent, amount);
+    }
+
+    private record CheckoutDetails(SubscriptionPlanEntity plan, BillingDiscountEntity cycle,
+                                   PromotionCodeEntity promotion, SubscriptionPaymentEntity pendingPayment, Price price) { }
+
+    private record Price(int baseAmountCents, int monthlyAmountCents, int cycleDiscountCents,
+                         int promotionDiscountCents, int promotionDiscountPercentage, int amountCents) {
+
+        private static Price fromAmounts(int base, int months, double cyclePercent, int promotionPercent, int amount) {
+            int subtotal = afterDiscount(base, cyclePercent);
+            return new Price(base, base / months, base - subtotal, subtotal - amount, promotionPercent, amount);
+        }
+
+        private static int afterDiscount(int base, double percentage) {
+            return BigDecimal.valueOf(base).multiply(BigDecimal.ONE.subtract(BigDecimal.valueOf(percentage).movePointLeft(2)))
+                    .setScale(0, RoundingMode.HALF_UP).intValueExact();
+        }
+
+        private QuoteSubscriptionPaymentOutput toOutput() {
+            var output = new QuoteSubscriptionPaymentOutput();
+            output.baseAmountCents = baseAmountCents;
+            output.monthlyAmountCents = monthlyAmountCents;
+            output.cycleDiscountCents = cycleDiscountCents;
+            output.promotionDiscountCents = promotionDiscountCents;
+            output.promotionDiscountPercentage = promotionDiscountPercentage;
+            output.amountCents = amountCents;
+            return output;
+        }
     }
 
     private PaymentHistoryItemDTO toHistoryItem(SubscriptionPaymentEntity payment) {

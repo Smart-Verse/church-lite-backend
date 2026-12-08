@@ -137,15 +137,21 @@ public class PaymentConfirmationService {
     }
 
     private String applyPayment(PaymentConfirmedEventDTO event) {
-        SubscriptionPaymentEntity payment = paymentRepository.findById(event.clientId)
+        var tenant = paymentRepository.findTenantById(event.clientId)
                 .orElseThrow(() -> new ServiceException(
                         HttpStatus.NOT_FOUND, "payment_charge_not_found"));
+        paymentRepository.lockTenant(tenant);
+        var payment = paymentRepository.findById(event.clientId).orElseThrow();
         validatePaymentMatch(payment, event);
-        if (payment.getStatus() == PaymentStatus.PAID) {
-            markProcessed(event.paymentId);
-            return payment.getTenant();
+        if (payment.getStatus() != PaymentStatus.PAID) {
+            settle(payment, event.paidAt, event.transactionNsu);
         }
+        markProcessed(event.paymentId);
+        return tenant;
+    }
 
+    void settle(SubscriptionPaymentEntity payment, LocalDateTime paidAt, String transactionNsu) {
+        UUID paymentId = payment.getId();
         String tenant = payment.getTenant();
         String planCode = payment.getPlanCode();
         int months = payment.getMonths();
@@ -154,11 +160,11 @@ public class PaymentConfirmationService {
         var plan = findActivePlan(planCode);
         var subscription = findOrCreateSubscription(tenant);
         LocalDateTime coverageStart = subscription.getCurrentPeriodEndsAt() != null
-                && subscription.getCurrentPeriodEndsAt().isAfter(event.paidAt)
+                && subscription.getCurrentPeriodEndsAt().isAfter(paidAt)
                 ? subscription.getCurrentPeriodEndsAt()
-                : event.paidAt;
+                : paidAt;
         LocalDateTime coverageEnd = coverageStart.plusMonths(months);
-        applySubscription(subscription, plan, event.paidAt, coverageEnd);
+        applySubscription(subscription, plan, paidAt, coverageEnd);
         subscriptionRepository.save(subscription);
 
         switchTenantInsideTransaction(ADMIN_TENANT);
@@ -167,22 +173,20 @@ public class PaymentConfirmationService {
         applySubscription(
                 administrativeSubscription,
                 administrativePlan,
-                event.paidAt,
+                paidAt,
                 coverageEnd);
         subscriptionRepository.save(administrativeSubscription);
 
-        var storedPayment = paymentRepository.findById(event.clientId)
+        var storedPayment = paymentRepository.findById(paymentId)
                 .orElseThrow(() -> new ServiceException(
                         HttpStatus.NOT_FOUND, "payment_charge_not_found"));
         storedPayment.setStatus(PaymentStatus.PAID);
-        storedPayment.setTransactionNsu(event.transactionNsu);
-        storedPayment.setPaidAt(event.paidAt);
+        storedPayment.setTransactionNsu(transactionNsu);
+        storedPayment.setPaidAt(paidAt);
         storedPayment.setCoverageStartAt(coverageStart);
         storedPayment.setCoverageEndAt(coverageEnd);
         storedPayment.setUpdatedAt(LocalDateTime.now());
         paymentRepository.save(storedPayment);
-        markProcessed(event.paymentId);
-        return tenant;
     }
 
     private void validatePaymentMatch(

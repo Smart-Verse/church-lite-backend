@@ -21,6 +21,11 @@ corrigir ou revisar qualquer funcionalidade.
 
 ## Gonthera é a fonte dos contratos
 
+Antes de alterar contratos ou integrar código gerado no Church Lite Backend ou no Social, consultar a
+[referência Java do Gonthera CLI](/home/geovane/Documents/workspace/Libs/gonthera-cli/docs/ai-reference/JAVA.md).
+O documento descreve a saída Java da série 2.2. Em caso de divergência, conferir o comportamento na versão fixada
+no `pom.xml` do serviço e nas fontes que ela gera.
+
 O projeto deve ser construído orientado ao contrato: tudo que puder ser representado pelo Gonthera deve ser declarado
 nele — entidades, campos, enums, DTOs, repositories, endpoints e mensageria. O código manual apenas implementa as
 regras específicas sobre essa base gerada. Assim, uma alteração de modelo ou uma futura geração para outra linguagem
@@ -42,9 +47,10 @@ JAVA_HOME=/home/geovane/.jdks/ms-25.0.3 ./mvnw gonthera-cli:generate-sources
 
 ## Código gerado
 
-- Nunca editar arquivos dentro de `com.smartverse.churchlitebackend_gen`.
-- `_gen` é uma saída descartável e pode ser removida e recriada pelo gerador.
-- Regras de negócio, autorização, orquestração e customizações ficam em `com.smartverse.churchlitebackend`.
+- Nunca editar arquivos em `target/generated-sources/gonthera`. A geração recria essa pasta com os pacotes definidos
+  pelo `mainPackage` do contrato, sem o sufixo legado `_gen`.
+- Regras de negócio, autorização, orquestração e customizações ficam em `src/main/java`, em classes próprias
+  do serviço consumidor.
 - Depois de regenerar, revisar os contratos produzidos, os recursos de permissão e os consumidores do frontend.
 
 ## Controllers
@@ -128,7 +134,7 @@ JAVA_HOME=/home/geovane/.jdks/ms-25.0.3 ./mvnw gonthera-cli:generate-sources
 ## Integrações e mensageria
 
 - Contratos RabbitMQ devem ser declarados no Gonthera quando suportados.
-- Publishers e subscribers gerados são estendidos ou consumidos por implementações fora de `_gen`.
+- Publishers e subscribers gerados são estendidos ou consumidos por implementações em `src/main/java`.
 - Consumers devem ser idempotentes e registrar inbox quando duplicidade puder causar efeito repetido.
 - Eventos devem transportar apenas os dados mínimos necessários.
 - Falhas parciais, retry e confirmação após commit devem ser tratados conforme o risco da integração.
@@ -146,7 +152,7 @@ JAVA_HOME=/home/geovane/.jdks/ms-25.0.3 ./mvnw -DskipTests compile
 Além disso:
 
 - executar testes proporcionais ao risco quando existirem;
-- verificar que nenhum arquivo `_gen` recebeu edição manual;
+- verificar que nenhum arquivo em `target/generated-sources/gonthera` recebeu edição manual;
 - verificar que controllers de negócio não possuem mappings manuais;
 - verificar que services não contêm SQL, JPQL, `JdbcTemplate` ou criação direta de queries;
 - compilar o frontend quando o contrato HTTP ou o envelope de resposta mudar;

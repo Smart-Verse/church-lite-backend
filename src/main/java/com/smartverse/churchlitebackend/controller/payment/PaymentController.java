@@ -6,12 +6,15 @@ import com.smartverse.churchlitebackend.endpoints.CreatePaymentLinkInput;
 import com.smartverse.churchlitebackend.endpoints.CreatePaymentLinkOutput;
 import com.smartverse.churchlitebackend.endpoints.GetPaymentHistory;
 import com.smartverse.churchlitebackend.endpoints.GetPaymentHistoryOutput;
+import com.smartverse.churchlitebackend.endpoints.QuoteSubscriptionPayment;
+import com.smartverse.churchlitebackend.endpoints.QuoteSubscriptionPaymentInput;
+import com.smartverse.churchlitebackend.endpoints.QuoteSubscriptionPaymentOutput;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public class PaymentController implements CreatePaymentLink, GetPaymentHistory {
+public class PaymentController implements CreatePaymentLink, GetPaymentHistory, QuoteSubscriptionPayment {
     private final PaymentCheckoutService checkoutService;
     private final HttpServletRequest request;
 
@@ -27,7 +30,14 @@ public class PaymentController implements CreatePaymentLink, GetPaymentHistory {
         return ResponseEntity.ok(checkoutService.createLink(
                 input.planCode,
                 input.billingCycle,
+                input.promotionCode,
+                input.expectedAmountCents,
                 request.getHeader("Authorization")));
+    }
+
+    @Override
+    public ResponseEntity<QuoteSubscriptionPaymentOutput> quoteSubscriptionPayment(QuoteSubscriptionPaymentInput input) {
+        return ResponseEntity.ok(checkoutService.quote(input.planCode, input.billingCycle, input.promotionCode));
     }
 
     @Override
