@@ -1,8 +1,11 @@
 package com.smartverse.churchlitebackend.service.costcenter;
 
+import com.smartverse.churchlitebackend.authorization.exception.ServiceException;
 import com.smartverse.churchlitebackend.dtos.CostCenterDTO;
+import com.smartverse.churchlitebackend.entities.CostCenterEntity;
 import com.smartverse.churchlitebackend.services.CostCenterService;
 import jakarta.persistence.EntityManager;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,18 +21,37 @@ public class CostCenterBusinessService extends CostCenterService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public CostCenterDTO get(UUID id) {
+        return toDetail(repository.getReferenceById(id));
+    }
+
+    @Override
     @Transactional
     public CostCenterDTO update(CostCenterDTO obj, UUID id) {
-        var entity = dtoConverter.toEntity(obj, null);
-        entity.setId(id);
-
-        var hasChildren = repository.findById(id).orElse(null);
-        if (hasChildren != null) {
-            entity.setChildren(hasChildren.getChildren());
+        var current = repository.findById(id).orElseThrow(
+                () -> new ServiceException(HttpStatus.NOT_FOUND, "cost_center_not_found"));
+        if (obj.getParentCode() != null) {
+            var parent = repository.findById(obj.getParentCode().getId()).orElseThrow(
+                    () -> new ServiceException(HttpStatus.UNPROCESSABLE_ENTITY, "cost_center_parent_not_found"));
+            current.setParentCode(parent);
         }
+        current.setDescription(obj.getDescription());
+        current.setCodeTree(obj.getCodeTree());
+        return toDetail(current);
+    }
 
-        entityManager.merge(entity);
-        return dtoConverter.toDTO(entity, null);
+    private CostCenterDTO toDetail(CostCenterEntity entity) {
+        var dto = dtoConverter.toDTO(entity, null);
+        var parent = entity.getParentCode();
+        if (parent != null) {
+            var parentDto = new CostCenterDTO();
+            parentDto.setId(parent.getId());
+            parentDto.setDescription(parent.getDescription());
+            parentDto.setCodeTree(parent.getCodeTree());
+            dto.setParentCode(parentDto);
+        }
+        return dto;
     }
 
     @Override

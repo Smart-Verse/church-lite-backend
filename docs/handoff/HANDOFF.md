@@ -108,7 +108,12 @@ Ao salvar, alterar ou excluir `financial`, o serviço sincroniza a movimentaçã
 
 ### Hierarquias
 
-Plano de contas e centro de custo preservam filhos nas atualizações. Exclusões de filhos também atualizam o pai. Alterações exigem testes com múltiplos níveis.
+Plano de contas e centro de custo atualizam o registro existente e preservam o pai quando `parentCode` vem ausente
+ou nulo no DTO. O detalhe retorna uma referência ao pai com os campos que o formulário usa. A coleção de filhos
+é preservada durante a edição. Exclusões de filhos também atualizam o pai. Alterações exigem testes com múltiplos níveis.
+
+A migration `V20261208100000001__restore_financial_tree_parents.sql` recupera vínculos ausentes quando os códigos
+formam um caminho único até uma raiz. No plano de contas, o caminho também precisa manter a mesma natureza financeira.
 
 ## Endpoints customizados
 

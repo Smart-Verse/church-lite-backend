@@ -30,29 +30,46 @@ public class PlanAccountBusinessService extends PlanAccountService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PlanAccountDTO get(UUID id) {
+        return toDetail(repository.getReferenceById(id));
+    }
+
+    @Override
     @Transactional
     public PlanAccountDTO update(PlanAccountDTO obj, UUID id) {
         var current = repository.findById(id)
                 .orElseThrow(() -> error("plan_account_not_found"));
-        var entity = dtoConverter.toEntity(obj, null);
-        entity.setId(id);
-        entity.setChildren(current.getChildren());
-
         if (obj.getFinancialNature() != null && obj.getFinancialNature() != current.getFinancialNature()) {
             throw error("plan_account_financial_nature_immutable");
         }
-        entity.setFinancialNature(current.getFinancialNature());
-        if (entity.getParentCode() != null) {
-            var parent = repository.findById(entity.getParentCode().getId())
+        if (obj.getParentCode() != null) {
+            var parent = repository.findById(obj.getParentCode().getId())
                     .orElseThrow(() -> error("plan_account_parent_not_found"));
             if (parent.getFinancialNature() != current.getFinancialNature()) {
                 throw error("plan_account_parent_financial_nature_mismatch");
             }
-            entity.setParentCode(parent);
+            current.setParentCode(parent);
         }
+        current.setDescription(obj.getDescription());
+        current.setCodeTree(obj.getCodeTree());
+        current.setType(obj.getType());
+        return toDetail(current);
+    }
 
-        entityManager.merge(entity);
-        return dtoConverter.toDTO(entity, null);
+    private PlanAccountDTO toDetail(PlanAccountEntity entity) {
+        var dto = dtoConverter.toDTO(entity, null);
+        var parent = entity.getParentCode();
+        if (parent != null) {
+            var parentDto = new PlanAccountDTO();
+            parentDto.setId(parent.getId());
+            parentDto.setDescription(parent.getDescription());
+            parentDto.setCodeTree(parent.getCodeTree());
+            parentDto.setType(parent.getType());
+            parentDto.setFinancialNature(parent.getFinancialNature());
+            dto.setParentCode(parentDto);
+        }
+        return dto;
     }
 
     @Override
