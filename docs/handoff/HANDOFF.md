@@ -588,3 +588,10 @@ com o Smart Payment não fornece expiração ou cancelamento do link, portanto r
 links pendentes continuam ocupando uma vaga. A confirmação da cobrança consolida o resgate.
 Com 100% de desconto, a cobrança de valor zero é quitada na mesma transação que cria o
 resgate e ativa a cobertura nos schemas do tenant e do ADMIN, sem chamada ao Smart Payment.
+
+## Estoque da Assistência Social
+
+O módulo registra entradas, saídas, baixas por vencimento e ajustes em histórico imutável.
+Movimentações mantêm saldo e lotes na mesma transação com bloqueio de estoque por igreja.
+A publicação consolidada no feed usa outbox persistente e o contrato RabbitMQ
+`social.stock.alert`. A vitrine do Portal expõe somente necessidades divulgáveis.

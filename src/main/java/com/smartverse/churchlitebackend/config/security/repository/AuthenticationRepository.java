@@ -3,6 +3,7 @@ package com.smartverse.churchlitebackend.config.security.repository;
 import com.smartverse.churchlitebackend.config.security.model.UserSupplierEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Optional;
 import java.util.List;
@@ -28,4 +29,7 @@ public interface AuthenticationRepository extends JpaRepository<UserSupplierEnti
     boolean existsByEmailAndTenantAndIdNot(String email, String tenant, UUID id);
 
     int countAllBy();
+
+    @Query("select distinct u.tenant from UserSupplierEntity u where u.active = true and u.tenant is not null")
+    List<String> findActiveTenantNames();
 }

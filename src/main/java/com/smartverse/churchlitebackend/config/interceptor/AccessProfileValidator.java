@@ -21,6 +21,7 @@ public class AccessProfileValidator {
     private static final String STAFF_PROFILE = "STAFF";
     private static final Set<String> MEMBER_API_ROUTES = Set.of(
             "/getMemberDashboard",
+            "/getMemberSocialNeeds",
             "/getMemberTransparency",
             "/getMemberFinancialApprovals",
             "/voteMemberFinancialApproval");
