@@ -52,13 +52,12 @@ public class StockAlertService {
         if (expectedContent == null || !enqueue(configuration, expectedContent)) throw invalid("social_stock_alert_unavailable");
     }
 
-    void afterExit(SocialStockSettingsEntity configuration, SocialStockItemEntity item) {
-        if (!configuration.isAutoPublishSocialFeed() || !item.isPublishToSocialWhenLow()
-                || item.getCurrentQuantity() > item.getMinimumQuantity()) {
-            return;
-        }
+    void afterExit(SocialStockSettingsEntity configuration, List<SocialStockItemEntity> affectedItems) {
+        if (!configuration.isAutoPublishSocialFeed()) return;
         var threshold = LocalDateTime.now().minusHours(configuration.getAutoPublishCooldownHours());
-        if (item.getLastSocialAlertAt() == null || !item.getLastSocialAlertAt().isAfter(threshold)) {
+        if (affectedItems.stream().anyMatch(item -> item.isPublishToSocialWhenLow()
+                && item.getCurrentQuantity() <= item.getMinimumQuantity()
+                && (item.getLastSocialAlertAt() == null || !item.getLastSocialAlertAt().isAfter(threshold)))) {
             enqueue(configuration, null);
         }
     }

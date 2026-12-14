@@ -33,9 +33,10 @@ public class StockController implements GetSocialStockDashboard, GetSocialStockM
 
     @Override
     public ResponseEntity<GetSocialStockMovementsOutput> getSocialStockMovements(
-            Integer offset, Integer size, LocalDate endDate, LocalDate startDate, StockMovementType movementType,
+            String search, Integer offset, Integer size, LocalDate endDate, LocalDate startDate, StockMovementType movementType,
             UUID beneficiaryId, UUID itemId) {
         var input = new GetSocialStockMovementsInput();
+        input.search = search;
         input.offset = offset;
         input.size = size;
         input.endDate = endDate;

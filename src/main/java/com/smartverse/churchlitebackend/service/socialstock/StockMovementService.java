@@ -1,6 +1,7 @@
 package com.smartverse.churchlitebackend.service.socialstock;
 
 import com.smartverse.churchlitebackend.config.context.RequestUserContext;
+import com.smartverse.churchlitebackend.dtos.SocialStockExitItemDTO;
 import com.smartverse.churchlitebackend.endpoints.RegisterSocialStockAdjustmentInput;
 import com.smartverse.churchlitebackend.endpoints.RegisterSocialStockEntryInput;
 import com.smartverse.churchlitebackend.endpoints.RegisterSocialStockExitInput;
@@ -21,7 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -66,20 +69,46 @@ public class StockMovementService {
     @Transactional
     public void exit(RegisterSocialStockExitInput input) {
         if (!EXIT_REASONS.contains(input.reasonType)
-                || (input.reasonType == BENEFICIARY_DELIVERY) != (input.beneficiaryId != null)) {
+                || (input.reasonType == BENEFICIARY_DELIVERY && input.beneficiaryId == null)
+                || (input.reasonType == EXPIRATION && input.beneficiaryId != null)) {
             throw invalid("social_stock_reason_invalid");
         }
-        if (input.reasonType == EXPIRATION && input.batchId == null) throw invalid("social_stock_batch_invalid");
+        if (input.reasonType == EXPIRATION && (input.batchId == null || input.items != null)) {
+            throw invalid("social_stock_batch_invalid");
+        }
+        var exitItems = exitItems(input);
         var configuration = settings.lock(SETTINGS_ID);
-        var item = requireItem(input.itemId);
         var beneficiary = input.beneficiaryId == null ? null : beneficiaries.lock(input.beneficiaryId)
                 .filter(SocialBeneficiaryEntity::isActive).orElseThrow(() -> invalid("social_stock_beneficiary_invalid"));
         var type = input.reasonType == EXPIRATION ? EXPIRED_DISPOSAL : OUT;
-        var details = details(input.quantity, input.movementDate, input.notes, type, input.reasonType, beneficiary);
-        if (details.quantity().signum() <= 0) throw invalid("social_stock_quantity_invalid");
+        var affectedItems = new ArrayList<SocialStockItemEntity>(exitItems.size());
+        for (var line : exitItems) {
+            var item = requireItem(line.itemId);
+            var details = details(line.quantity, input.movementDate, input.notes, type, input.reasonType, beneficiary);
+            if (details.quantity().signum() <= 0) throw invalid("social_stock_quantity_invalid");
+            withdraw(item, details, line.batchId);
+            affectedItems.add(item);
+        }
+        alerts.afterExit(configuration, affectedItems);
+    }
 
-        withdraw(item, details, input.batchId);
-        alerts.afterExit(configuration, item);
+    private List<SocialStockExitItemDTO> exitItems(RegisterSocialStockExitInput input) {
+        if (input.items == null) {
+            var line = new SocialStockExitItemDTO();
+            line.itemId = input.itemId;
+            line.quantity = input.quantity;
+            line.batchId = input.batchId;
+            return List.of(line);
+        }
+        if (input.items.isEmpty() || input.itemId != null || input.quantity != null || input.batchId != null) {
+            throw invalid("social_stock_exit_items_invalid");
+        }
+        var itemIds = new HashSet<UUID>();
+        for (var line : input.items) {
+            if (line == null || line.itemId == null) throw invalid("social_stock_item_invalid");
+            if (!itemIds.add(line.itemId)) throw invalid("social_stock_exit_duplicate_item");
+        }
+        return input.items;
     }
 
     @Transactional
@@ -92,7 +121,7 @@ public class StockMovementService {
             receive(item, details, input.expirationDate);
         } else {
             withdraw(item, details, input.batchId);
-            alerts.afterExit(configuration, item);
+            alerts.afterExit(configuration, List.of(item));
         }
     }
 

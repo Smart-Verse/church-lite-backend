@@ -79,8 +79,9 @@ public class StockQueryService {
         if (end.isBefore(start)) throw invalid("social_stock_date_invalid");
         var size = input.size == null ? 25 : Math.clamp(input.size, 1, 100);
         var offset = input.offset == null ? 0 : Math.max(input.offset, 0);
+        var search = input.search == null ? "" : input.search.strip();
         var page = movements.search(input.itemId, input.beneficiaryId, input.movementType,
-                start, end, PageRequest.of(offset, size));
+                start, end, search, PageRequest.of(offset, size));
         var output = new GetSocialStockMovementsOutput();
         output.movements = movementConverter.toDTO(page.getContent(), null);
         output.total = page.getTotalElements();

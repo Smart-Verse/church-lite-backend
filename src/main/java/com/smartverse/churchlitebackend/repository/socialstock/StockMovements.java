@@ -19,10 +19,14 @@ public interface StockMovements extends SocialStockMovementRepository {
              and (:beneficiaryId is null or b.id = :beneficiaryId)
              and (:movementType is null or m.movementType = :movementType)
              and m.movementDate between :startDate and :endDate
+             and (:search = ''
+               or locate(lower(:search), lower(m.item.name)) > 0
+               or locate(lower(:search), lower(b.responsibleName)) > 0
+               or locate(lower(:search), lower(m.notes)) > 0)
            order by m.movementDate desc, m.id desc
            """)
     Page<SocialStockMovementEntity> search(UUID itemId, UUID beneficiaryId, StockMovementType movementType,
-                                           LocalDate startDate, LocalDate endDate, Pageable pageable);
+                                           LocalDate startDate, LocalDate endDate, String search, Pageable pageable);
 
     boolean existsByItem_Id(UUID itemId);
 

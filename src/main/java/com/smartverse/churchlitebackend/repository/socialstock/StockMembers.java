@@ -1,5 +1,6 @@
 package com.smartverse.churchlitebackend.repository.socialstock;
 
+import com.smartverse.churchlitebackend.enums.TypePersonChurch;
 import com.smartverse.churchlitebackend.repositories.PersonMemberRepository;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.jpa.repository.Query;
@@ -13,4 +14,6 @@ public interface StockMembers extends PersonMemberRepository {
     List<UUID> findLinkedAccessIds();
 
     boolean existsByAccessUserHash(UUID accessUserHash);
+
+    boolean existsByPerson_IdAndPerson_Type(UUID personId, TypePersonChurch type);
 }
