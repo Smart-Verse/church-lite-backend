@@ -7,17 +7,18 @@ import com.smartverse.churchlitebackend.config.security.model.UserSupplierEntity
 import com.smartverse.churchlitebackend.config.security.model.AccessProfile;
 import com.smartverse.churchlitebackend.config.security.repository.AuthenticationRepository;
 import com.smartverse.churchlitebackend.enums.SubscriptionResource;
+import com.smartverse.churchlitebackend.service.memberportal.MemberAccountIdentity;
 import com.smartverse.churchlitebackend.service.subscription.SubscriptionService;
 
 import com.smartverse.churchlitebackend.converters.UserConfigurationDTOConverter;
 import com.smartverse.churchlitebackend.dtos.UserConfigurationDTO;
 import com.smartverse.churchlitebackend.endpoints.CreateChurchUserInput;
+import com.smartverse.churchlitebackend.entities.PersonMemberEntity;
 import com.smartverse.churchlitebackend.entities.UserConfigurationEntity;
 import com.smartverse.churchlitebackend.enums.Language;
 import com.smartverse.churchlitebackend.enums.Theme;
 import com.smartverse.churchlitebackend.repository.userconfiguration.UserConfigurationCustomRepository;
 import com.smartverse.churchlitebackend.repository.memberportal.MemberDashboardRepository;
-import com.smartverse.churchlitebackend.entities.PersonMemberEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -131,8 +132,8 @@ public class UserConfigurationService {
             if (!churchTenant.equals(accessUser.getTenant())) {
                 throw new ServiceException(HttpStatus.CONFLICT, "O usuário não pertence a esta igreja");
             }
-            if (!sameIdentity(member, accessUser)) {
-                throw new ServiceException(HttpStatus.UNPROCESSABLE_ENTITY, "Os dados do membro e do usuário não conferem");
+            if (!MemberAccountIdentity.matches(member.getPerson(), accessUser)) {
+                throw new ServiceException(HttpStatus.UNPROCESSABLE_ENTITY, "member_portal_identity_mismatch");
             }
             var profiles = accessUser.getAccessProfiles() == null ? new java.util.HashSet<AccessProfile>()
                     : new java.util.HashSet<>(accessUser.getAccessProfiles());
@@ -288,23 +289,5 @@ public class UserConfigurationService {
 
     private String normalizeCpf(String value) {
         return value == null ? "" : value.replaceAll("\\D", "");
-    }
-
-    private String normalizePhone(String value) {
-        return value == null ? "" : value.replaceAll("\\D", "");
-    }
-
-    private boolean sameIdentity(PersonMemberEntity member, UserSupplierEntity access) {
-        String memberEmail = member.getPerson().getPersonalEmail() == null ? "" : member.getPerson().getPersonalEmail().getEmail();
-        String memberPhone = member.getPerson().getPersonalTelphone() == null ? "" : member.getPerson().getPersonalTelphone().getCellPhone();
-        String memberCpf = member.getPerson().getPersonalDocs() == null ? "" : member.getPerson().getPersonalDocs().getCpf();
-        String accessEmail = access.getEmail() == null ? "" : access.getEmail().trim();
-        String accessPhone = normalizePhone(access.getPhone());
-        String accessCpf = normalizeCpf(access.getCpf());
-        return !memberEmail.isBlank() && !memberPhone.isBlank() && !memberCpf.isBlank()
-                && !accessEmail.isBlank() && !accessPhone.isBlank() && !accessCpf.isBlank()
-                && memberEmail.trim().equalsIgnoreCase(accessEmail)
-                && normalizePhone(memberPhone).equals(accessPhone)
-                && normalizeCpf(memberCpf).equals(accessCpf);
     }
 }

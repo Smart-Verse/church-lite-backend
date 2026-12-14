@@ -32,4 +32,10 @@ public interface AuthenticationRepository extends JpaRepository<UserSupplierEnti
 
     @Query("select distinct u.tenant from UserSupplierEntity u where u.active = true and u.tenant is not null")
     List<String> findActiveTenantNames();
+
+    @Query("""
+           select u.id from UserSupplierEntity u
+           where lower(u.tenant) = lower(:tenant) and u.active = true and u.userConfirm = true
+           """)
+    List<UUID> findActiveConfirmedAccessIds(String tenant);
 }

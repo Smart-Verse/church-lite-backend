@@ -213,7 +213,7 @@ public class MemberPortalAccessService {
             if (!churchTenant.equals(access.getTenant())) {
                 throw error(HttpStatus.CONFLICT, "member_portal_user_tenant_mismatch");
             }
-            if (!sameIdentity(member.getPerson(), access)) {
+            if (!MemberAccountIdentity.matches(member.getPerson(), access)) {
                 throw error(HttpStatus.UNPROCESSABLE_ENTITY, "member_portal_identity_mismatch");
             }
             var profiles = access.getAccessProfiles() == null ? new HashSet<AccessProfile>()
@@ -365,24 +365,9 @@ public class MemberPortalAccessService {
     }
 
     private String normalizeCpf(String cpf) { return cpf == null ? "" : cpf.replaceAll("\\D", ""); }
-    private String normalizePhone(String phone) { return phone == null ? "" : phone.replaceAll("\\D", ""); }
     private String normalizeOptional(String value) { return isBlank(value) ? null : value.trim(); }
     private boolean isBlank(String value) { return value == null || value.isBlank(); }
     private ServiceException error(HttpStatus status, String message) { return new ServiceException(status, message); }
-
-    private boolean sameIdentity(PersonEntity person, UserSupplierEntity access) {
-        String memberEmail = person.getPersonalEmail() == null ? "" : person.getPersonalEmail().getEmail();
-        String memberPhone = person.getPersonalTelphone() == null ? "" : person.getPersonalTelphone().getCellPhone();
-        String memberCpf = person.getPersonalDocs() == null ? "" : person.getPersonalDocs().getCpf();
-        String accessEmail = access.getEmail() == null ? "" : access.getEmail().trim();
-        String accessPhone = normalizePhone(access.getPhone());
-        String accessCpf = normalizeCpf(access.getCpf());
-        return !memberEmail.isBlank() && !memberPhone.isBlank() && !memberCpf.isBlank()
-                && !accessEmail.isBlank() && !accessPhone.isBlank() && !accessCpf.isBlank()
-                && memberEmail.trim().equalsIgnoreCase(accessEmail)
-                && normalizePhone(memberPhone).equals(accessPhone)
-                && normalizeCpf(memberCpf).equals(accessCpf);
-    }
 
     private boolean isValidCpf(String cpf) {
         if (cpf.length() != 11 || cpf.chars().distinct().count() == 1) return false;
