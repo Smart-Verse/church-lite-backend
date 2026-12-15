@@ -25,9 +25,11 @@ public class MemberFinancialApprovalPortalController implements GetMemberFinanci
     }
 
     @Override
-    public ResponseEntity<GetMemberFinancialApprovalsOutput> getMemberFinancialApprovals() {
+    public ResponseEntity<GetMemberFinancialApprovalsOutput> getMemberFinancialApprovals(boolean statusOnly) {
         var output = new GetMemberFinancialApprovalsOutput();
-        output.statements = objectMapper.convertValue(service.memberList(), STATEMENT_LIST);
+        var data = service.memberList(statusOnly);
+        output.enabled = data.enabled();
+        output.statements = objectMapper.convertValue(data.statements(), STATEMENT_LIST);
         return ResponseEntity.ok(output);
     }
 

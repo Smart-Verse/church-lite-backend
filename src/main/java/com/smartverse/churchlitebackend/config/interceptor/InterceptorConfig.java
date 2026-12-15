@@ -40,6 +40,7 @@ public class InterceptorConfig extends Authenticate implements HandlerIntercepto
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler){
+        RequestUserContext.clear();
         var tenantConfiguration = new TenantConfiguration();
 
         String uri = request.getRequestURI();

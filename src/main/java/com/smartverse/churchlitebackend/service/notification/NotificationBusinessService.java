@@ -46,23 +46,25 @@ public class NotificationBusinessService {
 
     @Transactional
     public List<NotificationDTO> listCurrentUser(boolean unreadOnly) {
-        var recipient = currentUser();
-        materializeAppointmentReminders(recipient);
-        var notifications = unreadOnly
-                ? repository.findAllByRecipientIdAndReadAtIsNullOrderByCreatedAtDesc(recipient.getId())
-                : repository.findAllByRecipientIdOrderByCreatedAtDesc(recipient.getId());
-        return converter.toDTO(notifications, PUBLIC_FIELDS);
+        var accessId = RequestUserContext.getRequired();
+        if (RequestUserContext.isStaff()) {
+            userRepository.findAll().stream().filter(user -> accessId.equals(user.getHash())).findFirst()
+                    .ifPresent(this::materializeAppointmentReminders);
+        }
+        return converter.toDTO(repository.findVisible(accessId, RequestUserContext.isStaff(), unreadOnly), PUBLIC_FIELDS);
     }
 
+    @Transactional(readOnly = true)
     public int unreadCount() {
-        return Math.toIntExact(repository.countByRecipientIdAndReadAtIsNull(currentUser().getId()));
+        return repository.findVisible(RequestUserContext.getRequired(), RequestUserContext.isStaff(), true).size();
     }
 
     @Transactional
     public NotificationDTO markRead(UUID notificationId) {
-        var recipient = currentUser();
+        var accessId = RequestUserContext.getRequired();
         var notification = repository.findById(notificationId)
-                .filter(item -> item.getRecipient().getId().equals(recipient.getId()))
+                .filter(item -> accessId.equals(item.getRecipientAccessId()) ||
+                        (RequestUserContext.isStaff() && item.getRecipient() != null && accessId.equals(item.getRecipient().getHash())))
                 .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "notification_not_found"));
         if (notification.getReadAt() == null) {
             notification.setReadAt(LocalDateTime.now());
@@ -74,7 +76,7 @@ public class NotificationBusinessService {
     @Transactional
     public void markAllRead() {
         var now = LocalDateTime.now();
-        var notifications = repository.findAllByRecipientIdAndReadAtIsNullOrderByCreatedAtDesc(currentUser().getId());
+        var notifications = repository.findVisible(RequestUserContext.getRequired(), RequestUserContext.isStaff(), true);
         notifications.forEach(item -> item.setReadAt(now));
         repository.saveAll(notifications);
     }
@@ -105,12 +107,21 @@ public class NotificationBusinessService {
                 notification.getId(), recipient.getId(), type, referenceType, referenceId, deduplicationKey);
     }
 
-    private UserConfigurationEntity currentUser() {
-        var hash = RequestUserContext.getRequired();
-        return userRepository.findAll().stream()
-                .filter(item -> hash.equals(item.getHash()))
-                .findFirst()
-                .orElseThrow(() -> new ServiceException(HttpStatus.FORBIDDEN, "user_configuration_not_found"));
+    @Transactional
+    public void createForAccess(UUID accessId, NotificationType type, String title, String message,
+                                String referenceType, UUID referenceId, String actionUrl, String deduplicationKey) {
+        if (accessId == null || repository.existsByDeduplicationKey(deduplicationKey)) return;
+        var notification = new NotificationEntity();
+        notification.setRecipientAccessId(accessId);
+        notification.setType(type);
+        notification.setTitle(title);
+        notification.setMessage(message);
+        notification.setCreatedAt(LocalDateTime.now());
+        notification.setReferenceType(referenceType);
+        notification.setReferenceId(referenceId);
+        notification.setActionUrl(actionUrl);
+        notification.setDeduplicationKey(deduplicationKey);
+        repository.save(notification);
     }
 
     private void materializeAppointmentReminders(UserConfigurationEntity recipient) {
@@ -120,7 +131,8 @@ public class NotificationBusinessService {
                         && recipient.getId().equals(item.getUserConfiguration().getId())
                         && item.getInitialDate() != null
                         && item.getInitialDate().isAfter(now)
-                        && item.getStatus() != AppointmentStatus.CANCELLED)
+                        && item.getStatus() != AppointmentStatus.CANCELLED
+                        && item.getApprovalStatus() == com.smartverse.churchlitebackend.enums.AppointmentApprovalStatus.APPROVED)
                 .forEach(item -> {
                     var remaining = Duration.between(now, item.getInitialDate());
                     var eventName = item.getEventsType() == null ? item.getDescription() : item.getEventsType().getName();

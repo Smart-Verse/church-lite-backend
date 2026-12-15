@@ -1,6 +1,7 @@
 package com.smartverse.churchlitebackend.service.memberportal;
 
 import com.smartverse.churchlitebackend.config.context.RequestUserContext;
+import com.smartverse.churchlitebackend.model.memberportal.MemberFinancialApprovalModels.MemberApprovals;
 import com.smartverse.churchlitebackend.model.memberportal.MemberFinancialApprovalModels.SaveRequest;
 import com.smartverse.churchlitebackend.model.memberportal.MemberFinancialApprovalModels.Statement;
 import com.smartverse.churchlitebackend.model.memberportal.MemberFinancialApprovalModels.VoteRequest;
@@ -79,10 +80,12 @@ public class MemberFinancialApprovalService {
     }
 
     @Transactional(readOnly = true)
-    public List<Statement> memberList() {
-        if (!transparencyRepository.isMemberApprovalEnabled()) return List.of();
+    public MemberApprovals memberList(boolean statusOnly) {
         var accessId = RequestUserContext.getRequired();
-        return repository.findPublishedStatementIds().stream().map(id -> statement(id, accessId)).toList();
+        boolean enabled = transparencyRepository.isMemberApprovalEnabled();
+        if (!enabled || statusOnly) return new MemberApprovals(enabled, List.of());
+        var statements = repository.findPublishedStatementIds().stream().map(id -> statement(id, accessId)).toList();
+        return new MemberApprovals(true, statements);
     }
 
     @Transactional

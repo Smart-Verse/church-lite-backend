@@ -17,6 +17,8 @@ import com.smartverse.churchlitebackend.entities.MinistryMemberEntity;
 import com.smartverse.churchlitebackend.enums.MinistryMemberRole;
 import com.smartverse.churchlitebackend.enums.TypePersonChurch;
 import com.smartverse.churchlitebackend.repositories.PersonMemberRepository;
+import com.smartverse.churchlitebackend.repository.agenda.AgendaAppointments;
+import com.smartverse.churchlitebackend.repository.schedules.Schedules;
 import com.smartverse.churchlitebackend.repository.ministry.Ministries;
 import com.smartverse.churchlitebackend.repository.ministry.MinistryMemberships;
 import com.smartverse.churchlitebackend.services.MinistryService;
@@ -47,10 +49,13 @@ public class MinistryBusinessService extends MinistryService {
     private final DBMigration migration;
     private final TenantSchemaInterceptor schemas;
     private final EntityManager entityManager;
+    private final AgendaAppointments appointments;
+    private final Schedules schedules;
 
     public MinistryBusinessService(Ministries ministries, MinistryMemberships memberships, PersonMemberRepository people,
                                    AuthenticationRepository users, DBMigration migration,
-                                   TenantSchemaInterceptor schemas, EntityManager entityManager) {
+                                   TenantSchemaInterceptor schemas, EntityManager entityManager,
+                                   AgendaAppointments appointments, Schedules schedules) {
         this.ministries = ministries;
         this.memberships = memberships;
         this.people = people;
@@ -58,6 +63,8 @@ public class MinistryBusinessService extends MinistryService {
         this.migration = migration;
         this.schemas = schemas;
         this.entityManager = entityManager;
+        this.appointments = appointments;
+        this.schedules = schedules;
     }
 
     @Override
@@ -99,7 +106,13 @@ public class MinistryBusinessService extends MinistryService {
     @Override
     @Transactional
     public void delete(UUID id) {
-        ministries.delete(ministries.lock(id).orElseThrow(MinistryBusinessService::notFound));
+        appointments.lockCalendar();
+        var ministry = ministries.lock(id).orElseThrow(MinistryBusinessService::notFound);
+        if (schedules.existsByMinistryId(id) || appointments.existsByMinistryId(id)) {
+            ministry.setActive(false);
+        } else {
+            ministries.delete(ministry);
+        }
     }
 
     @Transactional

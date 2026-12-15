@@ -2,6 +2,8 @@ package com.smartverse.churchlitebackend.repository.ministry;
 
 import com.smartverse.churchlitebackend.dtos.MinistryLeaderOptionDTO;
 import com.smartverse.churchlitebackend.entities.MinistryMemberEntity;
+import com.smartverse.churchlitebackend.entities.MinistryEntity;
+import com.smartverse.churchlitebackend.enums.MinistryMemberRole;
 import com.smartverse.churchlitebackend.enums.TypePersonChurch;
 import com.smartverse.churchlitebackend.repositories.MinistryMemberRepository;
 import org.springframework.context.annotation.Primary;
@@ -14,6 +16,17 @@ import java.util.UUID;
 
 @Primary
 public interface MinistryMemberships extends MinistryMemberRepository {
+    java.util.Optional<MinistryMemberEntity> findByMinistryIdAndPersonMemberId(UUID ministryId, UUID memberId);
+    List<MinistryMemberEntity> findByPersonMemberIdAndActiveTrue(UUID memberId);
+
+    @Query("""
+            select link.ministry from MinistryMemberEntity link
+            where link.personMember.accessUserHash = :accessId and link.role = :role
+              and link.active = true and link.ministry.active = true
+            order by link.ministry.name
+            """)
+    List<MinistryEntity> findLedMinistries(UUID accessId, MinistryMemberRole role);
+
     @Query("""
            select link from MinistryMemberEntity link
            join fetch link.personMember pm join fetch pm.person person

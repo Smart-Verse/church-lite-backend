@@ -81,7 +81,8 @@ public class DashboardService {
         LocalDate weekEnd = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
         LocalDate monthEnd = today.with(TemporalAdjusters.lastDayOfMonth());
         List<AppointmentsEntity> active = repository.appointments().stream()
-                .filter(a -> a.getInitialDate() != null && a.getStatus() != AppointmentStatus.CANCELLED)
+                .filter(a -> a.getInitialDate() != null && a.getStatus() != AppointmentStatus.CANCELLED
+                        && a.getApprovalStatus() == com.smartverse.churchlitebackend.enums.AppointmentApprovalStatus.APPROVED)
                 .sorted(Comparator.comparing(AppointmentsEntity::getInitialDate)).toList();
         List<AgendaItem> todayItems = active.stream().filter(a -> a.getInitialDate().toLocalDate().equals(today))
                 .map(this::agendaItem).toList();

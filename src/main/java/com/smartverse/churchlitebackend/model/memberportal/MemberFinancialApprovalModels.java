@@ -31,6 +31,9 @@ public final class MemberFinancialApprovalModels {
                             boolean alreadyVoted) {
     }
 
+    public record MemberApprovals(boolean enabled, List<Statement> statements) {
+    }
+
     public record VoteRequest(boolean approved) {
     }
 }

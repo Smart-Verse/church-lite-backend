@@ -2,6 +2,7 @@ package com.smartverse.churchlitebackend.config.interceptor;
 
 import com.smartverse.churchlitebackend.authorization.exception.ServiceException;
 import com.smartverse.churchlitebackend.config.context.ConfigContextImpl;
+import com.smartverse.churchlitebackend.config.context.RequestUserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,7 +25,17 @@ public class AccessProfileValidator {
             "/getMemberSocialNeeds",
             "/getMemberTransparency",
             "/getMemberFinancialApprovals",
-            "/voteMemberFinancialApproval");
+            "/voteMemberFinancialApproval",
+            "/getMemberAgenda", "/getMyAppointmentRequests", "/checkAppointmentConflicts", "/requestAppointment",
+            "/cancelAppointmentRequest", "/getPendingAppointmentRequests", "/reviewAppointmentRequest",
+            "/getNotifications", "/markNotificationRead", "/markAllNotificationsRead",
+            "/getMyMinistries", "/getMyLedMinistries", "/getMinistryTeam", "/searchMinistryTeamCandidates", "/upsertMinistryMember",
+            "/removeMinistryMember", "/saveMinistrySkill", "/removeMinistrySkill", "/getMinistrySchedules",
+            "/saveServiceSchedule", "/publishServiceSchedule", "/cancelServiceSchedule",
+            "/getEligibleScheduleMembers", "/assignScheduleMember", "/removeScheduleAssignment",
+            "/getCrossMinistrySchedules", "/getMySchedules", "/respondScheduleAssignment", "/getMyUnavailabilities",
+            "/saveMemberUnavailability", "/deleteMemberUnavailability", "/getSwapCandidates", "/requestScheduleSwap",
+            "/respondScheduleSwapPeer", "/reviewScheduleSwapLeader");
     private static final Set<String> MEMBER_STORAGE_ROUTES = Set.of(
             "/requestUpload", "/requestUrl", "/deleteObject");
 
@@ -54,6 +65,7 @@ public class AccessProfileValidator {
             throw new ServiceException(HttpStatus.FORBIDDEN, "access_profile_not_allowed");
         }
 
+        RequestUserContext.setStaff(STAFF_PROFILE.equals(requestedProfile));
         var uri = request.getRequestURI();
         if (MEMBER_PROFILE.equals(requestedProfile)
                 && MEMBER_API_ROUTES.stream().noneMatch(uri::endsWith)

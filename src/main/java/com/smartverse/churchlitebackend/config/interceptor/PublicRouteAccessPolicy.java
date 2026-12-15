@@ -16,6 +16,7 @@ public class PublicRouteAccessPolicy {
             "/church-lite/verifyURL",
             "/church-lite/resendConfirmation",
             "/church-lite/getMemberRegistrationContext",
+            "/church-lite/getPublicAgenda",
             "/church-lite/registerMemberAccess"
     );
 

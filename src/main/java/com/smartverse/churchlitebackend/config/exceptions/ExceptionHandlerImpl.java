@@ -21,6 +21,9 @@ public class ExceptionHandlerImpl {
         LOGGER.error("Erro de servico tratado pela API", exception);
         var ret = new LinkedHashMap<>();
         ret.put("message",exception.getMessage());
+        if (exception instanceof com.smartverse.churchlitebackend.service.schedules.ScheduleConflictException conflict) {
+            ret.put("conflict", conflict.getConflict());
+        }
         ret.put("status", exception.getStatus().value());
         ret.put("timestamp", LocalDate.now());
         return new ResponseEntity<>(ret, exception.getStatus());
